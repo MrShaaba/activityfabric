@@ -1,0 +1,234 @@
+[
+  {
+    "name": "Reconnect and render pressure",
+    "input": {
+      "streams": [
+        "orders",
+        "notes"
+      ],
+      "recipients": [
+        {
+          "id": "wall",
+          "streams": [
+            "orders",
+            "notes"
+          ],
+          "window": 2
+        },
+        {
+          "id": "tablet",
+          "streams": [
+            "orders"
+          ],
+          "window": 1
+        }
+      ],
+      "retryAfter": 3,
+      "commands": [
+        {
+          "op": "publish",
+          "id": "o1",
+          "stream": "orders",
+          "payload": {
+            "title": "Packed"
+          }
+        },
+        {
+          "op": "publish",
+          "id": "o2",
+          "stream": "orders",
+          "payload": {
+            "title": "Dispatched"
+          }
+        },
+        {
+          "op": "publish",
+          "id": "n1",
+          "stream": "notes",
+          "payload": {
+            "title": "Shift handover"
+          }
+        },
+        {
+          "op": "connect",
+          "recipient": "wall"
+        },
+        {
+          "op": "pump",
+          "recipient": "wall"
+        },
+        {
+          "op": "ack",
+          "recipient": "wall",
+          "event": "o1",
+          "stage": "delivery"
+        },
+        {
+          "op": "tick",
+          "by": 3
+        },
+        {
+          "op": "pump",
+          "recipient": "wall"
+        },
+        {
+          "op": "ack",
+          "recipient": "wall",
+          "event": "o1",
+          "stage": "render"
+        },
+        {
+          "op": "disconnect",
+          "recipient": "wall"
+        },
+        {
+          "op": "connect",
+          "recipient": "wall",
+          "cursors": {
+            "orders": 1
+          }
+        },
+        {
+          "op": "pump",
+          "recipient": "wall"
+        },
+        {
+          "op": "connect",
+          "recipient": "tablet"
+        },
+        {
+          "op": "pump",
+          "recipient": "tablet"
+        },
+        {
+          "op": "publish",
+          "id": "o1",
+          "stream": "orders",
+          "payload": {
+            "title": "Packed"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "Conflicting retry (expected error)",
+    "input": {
+      "streams": [
+        "orders",
+        "notes"
+      ],
+      "recipients": [
+        {
+          "id": "wall",
+          "streams": [
+            "orders",
+            "notes"
+          ],
+          "window": 2
+        },
+        {
+          "id": "tablet",
+          "streams": [
+            "orders"
+          ],
+          "window": 1
+        }
+      ],
+      "retryAfter": 3,
+      "commands": [
+        {
+          "op": "publish",
+          "id": "o1",
+          "stream": "orders",
+          "payload": {
+            "title": "Packed"
+          }
+        },
+        {
+          "op": "publish",
+          "id": "o2",
+          "stream": "orders",
+          "payload": {
+            "title": "Dispatched"
+          }
+        },
+        {
+          "op": "publish",
+          "id": "n1",
+          "stream": "notes",
+          "payload": {
+            "title": "Shift handover"
+          }
+        },
+        {
+          "op": "connect",
+          "recipient": "wall"
+        },
+        {
+          "op": "pump",
+          "recipient": "wall"
+        },
+        {
+          "op": "ack",
+          "recipient": "wall",
+          "event": "o1",
+          "stage": "delivery"
+        },
+        {
+          "op": "tick",
+          "by": 3
+        },
+        {
+          "op": "pump",
+          "recipient": "wall"
+        },
+        {
+          "op": "ack",
+          "recipient": "wall",
+          "event": "o1",
+          "stage": "render"
+        },
+        {
+          "op": "disconnect",
+          "recipient": "wall"
+        },
+        {
+          "op": "connect",
+          "recipient": "wall",
+          "cursors": {
+            "orders": 1
+          }
+        },
+        {
+          "op": "pump",
+          "recipient": "wall"
+        },
+        {
+          "op": "connect",
+          "recipient": "tablet"
+        },
+        {
+          "op": "pump",
+          "recipient": "tablet"
+        },
+        {
+          "op": "publish",
+          "id": "o1",
+          "stream": "orders",
+          "payload": {
+            "title": "Packed"
+          }
+        },
+        {
+          "op": "publish",
+          "id": "o1",
+          "stream": "orders",
+          "payload": {
+            "title": "Changed"
+          }
+        }
+      ]
+    }
+  }
+]

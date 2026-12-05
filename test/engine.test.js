@@ -1,0 +1,23 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {simulate,replay,csv} from '../engine.js';
+const base=()=>({streams:['a','b'],recipients:[{id:'x',streams:['a','b'],window:1},{id:'y',streams:['a'],window:2}],commands:[]});
+const pub=(id,stream='a',recipients)=>({op:'publish',id,stream,payload:{id},...(recipients?{recipients}:{})});const connect={op:'connect',recipient:'x'},pump={op:'pump',recipient:'x'},ack=(event,stage)=>({op:'ack',recipient:'x',event,stage});
+const run=commands=>simulate({...base(),commands});
+test('routing is per stream and explicit subset',()=>{const r=run([pub('1','a',['x']),pub('2','b')]);assert.deepEqual(r.state.recipients.map(r=>r.queue.length),[2,0])});
+test('delivery ack does not release render window',()=>{const r=run([pub('1'),pub('2'),connect,pump,ack('1','delivery'),pump]);assert.deepEqual(r.state.recipients[0].queue.map(q=>q.attempts),[1,0])});
+test('render ack releases bounded window',()=>{const r=run([pub('1'),pub('2'),connect,pump,ack('1','delivery'),ack('1','render'),pump]);assert.deepEqual(r.state.recipients[0].queue.map(q=>q.attempts),[1,1]);assert.equal(r.state.recipients[0].cursors.a,1)});
+test('retry only on deterministic timeout',()=>{const r=run([pub('1'),connect,pump,{op:'tick',by:2},pump,{op:'tick',by:1},pump]);assert.equal(r.metrics.retries,1);assert.equal(r.state.recipients[0].queue[0].attempts,2)});
+test('identical publications deduplicate independently of payload key order',()=>{const a=pub('1');a.payload={a:1,b:2};const b={...a,payload:{b:2,a:1}};assert.equal(run([a,b]).metrics.events,1)});
+test('conflicting publication rejected',()=>assert.throws(()=>run([pub('1'),{...pub('1'),payload:'other'}]),/Conflicting/));
+test('reconnect sends pending and preserves rendered cursor',()=>{const r=run([pub('1'),pub('2'),connect,pump,ack('1','delivery'),ack('1','render'),pump,{op:'disconnect',recipient:'x'},{op:'connect',recipient:'x',cursors:{a:1}},pump]);assert.deepEqual(r.state.recipients[0].queue.map(q=>q.attempts),[1,2])});
+test('reconnect cannot claim unacknowledged progress',()=>assert.throws(()=>run([pub('1'),{...connect,cursors:{a:1}}]),/Unacknowledged/));
+test('render requires delivery',()=>assert.throws(()=>run([pub('1'),connect,pump,ack('1','render')]),/requires delivery/));
+test('out of order render blocked within stream',()=>{const input=base();input.recipients[0].window=2;input.commands=[pub('1'),pub('2'),connect,pump,ack('2','delivery'),ack('2','render')];assert.throws(()=>simulate(input),/per-stream/)});
+test('different streams have independent cursors',()=>{const input=base();input.recipients[0].window=2;input.commands=[pub('1'),pub('2','b'),connect,pump,ack('2','delivery'),ack('2','render')];assert.deepEqual(simulate(input).state.recipients[0].cursors,{a:0,b:1})});
+test('snapshot round trip replay and modified snapshot detection',()=>{const r=run([pub('1'),connect,pump]);assert.deepEqual(replay(JSON.parse(JSON.stringify(r.snapshot))),r);r.snapshot.state.time=9;assert.throws(()=>replay(r.snapshot),/does not match/)});
+test('duplicate render ack is idempotent',()=>{const r=run([pub('1'),connect,pump,ack('1','delivery'),ack('1','render'),ack('1','render')]);assert.equal(r.metrics.rendered,1)});
+test('bounded windows hold for 1..12 and drain exactly once',()=>{for(let window=1;window<=12;window++){const input=base();input.recipients[0].window=window;input.commands=[...Array.from({length:20},(_,i)=>pub(String(i))),connect];for(let i=0;i<20;i++)input.commands.push(pump,ack(String(i),'delivery'),ack(String(i),'render'));const r=simulate(input);assert.equal(r.metrics.rendered,20);assert.equal(r.state.recipients[0].cursors.a,20);assert.ok(r.timeline.filter(t=>t.kind==='window').every(t=>t.inflight<=window));assert.equal(r.state.recipients[0].queue.reduce((n,q)=>n+q.attempts,0),20)}});
+test('reject invalid window and unknown subscriber',()=>{assert.throws(()=>simulate({...base(),recipients:[{id:'x',streams:['a'],window:0}]}),/window/);assert.throws(()=>run([pub('1','b',['y'])]),/subscribe/)});
+test('CSV quotes event ids deterministically',()=>{const r=run([pub('a,"b')]);assert.equal(csv(r),csv(r));assert.match(csv(r),/a,""b/)});
+
+test('reconnect requires a current-session send before new acknowledgement',()=>assert.throws(()=>run([pub('1'),connect,pump,{op:'disconnect',recipient:'x'},connect,ack('1','delivery')]),/current connection/));
+test('offline pump leaves queued events unsent',()=>{const r=run([pub('1'),pump]);assert.equal(r.state.recipients[0].queue[0].attempts,0);assert.equal(r.timeline.at(-1).kind,'offline')});
